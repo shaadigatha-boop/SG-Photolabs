@@ -20,6 +20,7 @@ final class SubjectAnalyzer: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         if case .sky = kind { return skyMask() }
+        if case .skin = kind { return skinMask() }
         analyzeIfNeeded()
 
         switch kind {
@@ -65,6 +66,89 @@ final class SubjectAnalyzer: @unchecked Sendable {
         }
         let baked = bake(sky)
         cache["sky"] = baked
+        return baked
+    }
+
+    /// Selects facial and body skin by combining person/subject segmentation with a YCbCr skin-tone model.
+    private func skinMask() -> CIImage? {
+        if let cached = cache["skin"] { return cached }
+        let w = cgImage.width, h = cgImage.height
+        guard w > 0, h > 0 else { return nil }
+
+        // 1. Get person/subject mask so background warm tones (wood, walls) are excluded.
+        analyzeIfNeeded()
+        var personMask: CIImage?
+        let personReq = VNGeneratePersonSegmentationRequest()
+        personReq.qualityLevel = .balanced
+        personReq.outputPixelFormat = kCVPixelFormatType_OneComponent8
+        let vnHandler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+        if (try? vnHandler.perform([personReq])) != nil,
+           let pBuf = personReq.results?.first?.pixelBuffer,
+           hasForegroundPixels(pBuf) {
+            let raw = bakeMaskBuffer(pBuf)
+            let scale = CGAffineTransform(scaleX: CGFloat(w) / max(1, raw.extent.width),
+                                          y: CGFloat(h) / max(1, raw.extent.height))
+            personMask = raw.transformed(by: scale).cropped(to: CGRect(x: 0, y: 0, width: w, height: h))
+        } else if let observation, !observation.allInstances.isEmpty {
+            personMask = instanceMask(observation.allInstances, key: "subject")
+        }
+
+        // 2. Build YCbCr skin-tone mask from cgImage.
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        var rgba = [UInt8](repeating: 0, count: w * h * 4)
+        let drawn = rgba.withUnsafeMutableBytes { raw -> Bool in
+            guard let ctx = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                                      bytesPerRow: w * 4, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn else { return nil }
+
+        var skin = [UInt8](repeating: 0, count: w * h)
+        var skinHits = 0
+        for i in 0..<(w * h) {
+            let r = Float(rgba[i * 4])
+            let g = Float(rgba[i * 4 + 1])
+            let b = Float(rgba[i * 4 + 2])
+            let y  = 0.299 * r + 0.587 * g + 0.114 * b
+            let cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b
+            let cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b
+            if y > 28 && r > g && r > b && cb >= 76 && cb <= 129 && cr >= 132 && cr <= 182 {
+                // Soft confidence falloff near the color box edges
+                let dCb = min(cb - 76, 129 - cb) / 10
+                let dCr = min(cr - 132, 182 - cr) / 10
+                let conf = min(1, min(dCb, dCr))
+                skin[i] = UInt8(max(0, min(255, conf * 255)))
+                if conf > 0.35 { skinHits += 1 }
+            }
+        }
+        guard skinHits > max(16, (w * h) / 1000) else { return nil }
+
+        guard let skinCG = skin.withUnsafeMutableBytes({ raw -> CGImage? in
+            CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)?
+                .makeImage()
+        }) else { return nil }
+
+        let bounds = CGRect(x: 0, y: 0, width: w, height: h)
+        var result = CIImage(cgImage: skinCG)
+            .clampedToExtent()
+            .applyingGaussianBlur(sigma: 1.5)
+            .cropped(to: bounds)
+
+        if let personMask, personMask.extent.width > 0, personMask.extent.height > 0 {
+            let scale = CGAffineTransform(scaleX: bounds.width / personMask.extent.width,
+                                          y: bounds.height / personMask.extent.height)
+            let aligned = personMask.transformed(by: scale).cropped(to: bounds)
+            result = aligned
+                .applyingFilter("CIMultiplyCompositing", parameters: [kCIInputBackgroundImageKey: result])
+                .cropped(to: bounds)
+        }
+
+        let baked = bake(result)
+        cache["skin"] = baked
         return baked
     }
 

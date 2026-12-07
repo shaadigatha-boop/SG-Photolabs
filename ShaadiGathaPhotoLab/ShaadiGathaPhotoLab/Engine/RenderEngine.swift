@@ -120,7 +120,7 @@ final class RenderEngine: @unchecked Sendable {
         case .brush:
             mask = CIImage(color: CIColor.black)
 
-        case .subject, .object, .sky:
+        case .subject, .object, .sky, .skin:
             guard let raw = provider?(kind), raw.extent.width > 0, raw.extent.height > 0 else { return nil }
             let scale = CGAffineTransform(scaleX: extent.width / raw.extent.width, y: extent.height / raw.extent.height)
             mask = ImageLoader.normalized(raw).transformed(by: scale)
