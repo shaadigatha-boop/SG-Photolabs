@@ -221,13 +221,15 @@ enum MaskKind: Codable, Equatable {
     case linear(start: CGPoint, end: CGPoint)
     /// The sky, found from color, smoothness and connection to the top of the photo.
     case sky
+    /// Facial and body skin within detected subjects.
+    case skin
     /// Empty to start with; the area comes from the layer's brush strokes.
     case brush
 
     /// Needs the photo analyzed (subject detection or sky detection) before it can be drawn.
     var usesSubjectDetection: Bool {
         switch self {
-        case .subject, .object, .sky: return true
+        case .subject, .object, .sky, .skin: return true
         default: return false
         }
     }
@@ -239,6 +241,7 @@ enum MaskKind: Codable, Equatable {
         case .radial: return "circle.dashed"
         case .linear: return "rectangle.split.1x2"
         case .sky: return "cloud.sun"
+        case .skin: return "face.smiling"
         case .brush: return "paintbrush.pointed"
         }
     }
@@ -250,6 +253,7 @@ enum MaskKind: Codable, Equatable {
         case .radial: return "Radial"
         case .linear: return "Linear"
         case .sky: return "Sky"
+        case .skin: return "Skin"
         case .brush: return "Brush"
         }
     }
