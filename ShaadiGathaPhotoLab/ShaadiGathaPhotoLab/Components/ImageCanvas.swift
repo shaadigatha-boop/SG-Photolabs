@@ -37,6 +37,8 @@ struct ImageCanvas<Overlay: View>: View {
     let image: UIImage?
     var beforeImage: UIImage?
     var showSplit: Bool
+    var allowsSingleFingerPan: Bool
+    var onHoldOriginal: ((Bool) -> Void)?
     let overlay: (CGRect) -> Overlay
 
     @State private var zoom: CGFloat = 1
@@ -48,10 +50,14 @@ struct ImageCanvas<Overlay: View>: View {
     static var maxZoom: CGFloat { 6 }
 
     init(image: UIImage?, beforeImage: UIImage? = nil, showSplit: Bool = false,
+         allowsSingleFingerPan: Bool = true,
+         onHoldOriginal: ((Bool) -> Void)? = nil,
          @ViewBuilder overlay: @escaping (CGRect) -> Overlay) {
         self.image = image
         self.beforeImage = beforeImage
         self.showSplit = showSplit
+        self.allowsSingleFingerPan = allowsSingleFingerPan
+        self.onHoldOriginal = onHoldOriginal
         self.overlay = overlay
     }
 
@@ -79,7 +85,10 @@ struct ImageCanvas<Overlay: View>: View {
             .clipped()
             .coordinateSpace(.named(CanvasMath.space))
             .simultaneousGesture(magnifyGesture(base: base, size: geo.size))
-            .gesture(panGesture(base: base, size: geo.size), including: zoom > 1.01 ? .all : .subviews)
+            .gesture(panGesture(base: base, size: geo.size), including: (zoom > 1.01 && allowsSingleFingerPan) ? .all : .subviews)
+            .onLongPressGesture(minimumDuration: 0.2, maximumDistance: 15, perform: {}, onPressingChanged: { pressing in
+                onHoldOriginal?(pressing)
+            })
             .overlay(alignment: .bottomTrailing) {
                 if zoom > 1.01 {
                     Button {
