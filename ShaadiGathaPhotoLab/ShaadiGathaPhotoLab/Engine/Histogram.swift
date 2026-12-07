@@ -51,7 +51,11 @@ struct Histogram: Equatable {
 
         // Scale by the tallest bar, ignoring the end bins so clipping spikes don't flatten the rest.
         let inner = 1..<(bins - 1)
-        let peak = max(r[inner].max() ?? 0, g[inner].max() ?? 0, b[inner].max() ?? 0, l[inner].max() ?? 0) * 1.05
+        let rMax: Double = r[inner].max() ?? 0
+        let gMax: Double = g[inner].max() ?? 0
+        let bMax: Double = b[inner].max() ?? 0
+        let lMax: Double = l[inner].max() ?? 0
+        let peak = max(max(rMax, gMax), max(bMax, lMax)) * 1.05
         guard peak > 0 else { return nil }
         func normalize(_ values: [Double]) -> [Double] { values.map { min(1, $0 / peak) } }
         let total = Double(w * h)
