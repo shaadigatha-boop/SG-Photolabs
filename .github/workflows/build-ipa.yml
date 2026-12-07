@@ -1,0 +1,35 @@
+name: Build Unsigned iOS IPA
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unzip project and build IPA
+        run: |
+          if ls *.zip 1>/dev/null 2>&1; then
+            ZIP_FILE=$(ls *.zip | head -n 1)
+            unzip -oq "$ZIP_FILE"
+          fi
+          if [ -d "ShaadiGathaPhotoLab/ShaadiGathaPhotoLab.xcodeproj" ]; then
+            cd ShaadiGathaPhotoLab
+          fi
+          chmod +x scripts/build-ipa.sh
+          ./scripts/build-ipa.sh
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShaadiGathaPhotoLab-ipa
+          path: "**/ShaadiGathaPhotoLab.ipa"
+          if-no-files-found: error
