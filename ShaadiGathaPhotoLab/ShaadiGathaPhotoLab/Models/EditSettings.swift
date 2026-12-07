@@ -337,7 +337,13 @@ enum HealMode: String, Codable, CaseIterable, Identifiable {
     case remove
 
     var id: String { rawValue }
-    var title: String { rawValue.capitalized }
+    var title: String {
+        switch self {
+        case .heal: return "Heal"
+        case .clone: return "Clone"
+        case .remove: return "Context Aware"
+        }
+    }
 }
 
 struct HealSpot: Codable, Equatable, Identifiable {
@@ -348,9 +354,11 @@ struct HealSpot: Codable, Equatable, Identifiable {
     var mode: HealMode = .heal
     /// The painted area for Remove (normalized points). Empty for round spots.
     var path: [CGPoint] = []
+    /// Additional painted strokes in the same selection.
+    var extraPaths: [[CGPoint]] = []
 
     enum CodingKeys: String, CodingKey {
-        case id, center, radius, sourceOffset, mode, path
+        case id, center, radius, sourceOffset, mode, path, extraPaths
     }
 }
 
@@ -364,6 +372,7 @@ extension HealSpot {
         sourceOffset = try c.decodeIfPresent(CGPoint.self, forKey: .sourceOffset) ?? CGPoint(x: 0.05, y: 0)
         mode = try c.decodeIfPresent(HealMode.self, forKey: .mode) ?? .heal
         path = try c.decodeIfPresent([CGPoint].self, forKey: .path) ?? []
+        extraPaths = try c.decodeIfPresent([[CGPoint]].self, forKey: .extraPaths) ?? []
     }
 }
 
