@@ -145,6 +145,13 @@ struct HealOverlay: View {
             ForEach(model.settings.healing) { spot in
                 spotView(spot)
             }
+            ForEach(model.pendingHealStrokes.indices, id: \.self) { i in
+                strokePath(model.pendingHealStrokes[i])
+                    .stroke(Color.red.opacity(0.45),
+                            style: StrokeStyle(lineWidth: CGFloat(model.healRadius) * frame.width * 2,
+                                               lineCap: .round, lineJoin: .round))
+                    .allowsHitTesting(false)
+            }
             if !paintedPath.isEmpty {
                 strokePath(paintedPath)
                     .stroke(Color.red.opacity(0.45),
@@ -168,7 +175,9 @@ struct HealOverlay: View {
             .onEnded { _ in
                 let path = paintedPath
                 paintedPath = []
-                model.addRemoveSpot(path: path)
+                if !path.isEmpty {
+                    model.pendingHealStrokes.append(path)
+                }
             }
     }
 
@@ -197,7 +206,7 @@ struct HealOverlay: View {
         let diameter = CGFloat(spot.radius) * frame.width * 2
         let lineStyle = StrokeStyle(lineWidth: diameter, lineCap: .round, lineJoin: .round)
 
-        if spot.path.isEmpty {
+        if spot.path.isEmpty && spot.extraPaths.isEmpty {
             Circle()
                 .stroke(Color.white, style: StrokeStyle(lineWidth: selected ? 2 : 1, dash: spot.mode == .clone ? [2, 2] : []))
                 .background(Circle().fill(Color.white.opacity(0.001)))
@@ -205,9 +214,14 @@ struct HealOverlay: View {
                 .position(center)
                 .onTapGesture { model.selectedHealID = spot.id }
         } else {
-            strokePath(spot.path)
-                .stroke(Color.white.opacity(selected ? 0.35 : 0.18), style: lineStyle)
-                .allowsHitTesting(false)
+            ForEach(([spot.path] + spot.extraPaths).indices, id: \.self) { i in
+                let p = ([spot.path] + spot.extraPaths)[i]
+                if !p.isEmpty {
+                    strokePath(p)
+                        .stroke(Color.white.opacity(selected ? 0.35 : 0.18), style: lineStyle)
+                        .allowsHitTesting(false)
+                }
+            }
             HandleDot(size: selected ? 12 : 9)
                 .position(center)
                 .onTapGesture { model.selectedHealID = spot.id }

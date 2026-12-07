@@ -352,27 +352,42 @@ extension CurveChannel {
 struct CurvePanel: View {
     @Bindable var model: EditorModel
     @State private var channel: CurveChannel = .rgb
+    @State private var selectedPointIndex: Int?
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             CurveEditor(points: $model.settings.curve[channel],
                         color: channel.tint,
                         histogram: model.histogram?.luma,
+                        selectedIndex: $selectedPointIndex,
                         onCommit: model.commit)
                 .frame(width: 200, height: 200)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
 
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(CurveChannel.allCases) { item in
-                    Chip(title: item.rawValue, selected: channel == item) { channel = item }
+                    Chip(title: item.rawValue, selected: channel == item) {
+                        channel = item
+                        selectedPointIndex = nil
+                    }
+                }
+                if let idx = selectedPointIndex,
+                   idx > 0, idx < model.settings.curve[channel].count - 1 {
+                    Button("Delete Point", role: .destructive) {
+                        model.settings.curve[channel].remove(at: idx)
+                        selectedPointIndex = nil
+                        model.commit()
+                    }
+                    .font(.caption)
                 }
                 Button("Reset \(channel.rawValue)") {
                     model.settings.curve[channel] = ToneCurve.identity
+                    selectedPointIndex = nil
                     model.commit()
                 }
                 .font(.caption)
                 .disabled(ToneCurve.isIdentity(model.settings.curve[channel]))
-                Text("Tap to add a point. Drag a point off the graph to remove it.")
+                Text("Tap anywhere on the graph to add multiple points. Drag off-graph or tap Delete Point to remove.")
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(0.5))
                     .fixedSize(horizontal: false, vertical: true)
@@ -751,7 +766,7 @@ struct HealingPanel: View {
         switch model.healMode {
         case .heal: return "Tap a blemish to heal it. Select a spot, then drag the dashed circle to pick a different source."
         case .clone: return "Tap to copy a nearby area exactly. Drag the dashed circle to choose what is copied."
-        case .remove: return "Paint over something to remove it. Drag the source dot to change what fills it."
+        case .remove: return "Paint to select the area to heal, then tap Context-Aware Heal."
         }
     }
 
@@ -761,7 +776,23 @@ struct HealingPanel: View {
                 ForEach(HealMode.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
-            PanelHint(text: hint)
+            if !model.pendingHealStrokes.isEmpty {
+                HStack(spacing: 10) {
+                    Button {
+                        model.applyPendingHeal()
+                    } label: {
+                        Label("Context-Aware Heal", systemImage: "wand.and.stars")
+                            .font(.footnote.weight(.semibold))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    Button("Clear Selection") {
+                        model.clearPendingHeal()
+                    }
+                    .font(.footnote)
+                }
+            } else {
+                PanelHint(text: hint)
+            }
             AdjustmentSlider("Brush Size", value: Binding(
                 get: { model.healBrushSize },
                 set: { model.setHealBrushSize($0) }),

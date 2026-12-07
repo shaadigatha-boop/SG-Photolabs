@@ -87,6 +87,7 @@ final class EditorModel {
             guard tool != oldValue else { return }
             pendingObjectSelection = false
             brushActive = false
+            if tool != .healing { pendingHealStrokes = [] }
             if tool != .mixer { pickingPointColor = false }
             if tool != .edit { pickingWhiteBalance = false }
             requestRender()
@@ -144,9 +145,17 @@ final class EditorModel {
     var brushFeather: Double = 50           // 0...100
 
     // Healing
-    var healMode: HealMode = .heal { didSet { if healMode != oldValue { selectedHealID = nil } } }
+    var healMode: HealMode = .heal {
+        didSet {
+            if healMode != oldValue {
+                selectedHealID = nil
+                pendingHealStrokes = []
+            }
+        }
+    }
     var healBrushSize: Double = 30          // 1...100 slider value
     var selectedHealID: UUID?
+    var pendingHealStrokes: [[CGPoint]] = []
     var isFindingHorizon = false
 
     // Point color
@@ -700,16 +709,34 @@ final class EditorModel {
 
     /// Remove: the painted area is replaced with a matched patch from nearby.
     func addRemoveSpot(path: [CGPoint]) {
-        guard let sampler, !path.isEmpty else { return }
+        applyRemoveStrokes([path])
+    }
+
+    func applyPendingHeal() {
+        let strokes = pendingHealStrokes.filter { !$0.isEmpty }
+        guard !strokes.isEmpty else { return }
+        pendingHealStrokes = []
+        applyRemoveStrokes(strokes)
+    }
+
+    func clearPendingHeal() {
+        pendingHealStrokes = []
+    }
+
+    private func applyRemoveStrokes(_ strokes: [[CGPoint]]) {
+        guard let sampler, let first = strokes.first, !first.isEmpty else { return }
+        let allPoints = strokes.flatMap { $0 }
         let radius = healRadius
-        let count = CGFloat(path.count)
-        let center = CGPoint(x: path.reduce(0) { $0 + $1.x } / count, y: path.reduce(0) { $0 + $1.y } / count)
+        let count = CGFloat(allPoints.count)
+        let center = CGPoint(x: allPoints.reduce(0) { $0 + $1.x } / count,
+                             y: allPoints.reduce(0) { $0 + $1.y } / count)
         // Size of the painted area in image-width units, so the copied patch doesn't overlap it.
         let aspect = CGFloat(sampler.height) / CGFloat(max(sampler.width, 1))
-        let farthest = path.map { hypot($0.x - center.x, ($0.y - center.y) * aspect) }.max() ?? 0
+        let farthest = allPoints.map { hypot($0.x - center.x, ($0.y - center.y) * aspect) }.max() ?? 0
         let regionRadius = Double(farthest) + radius
         let offset = HealingSourceFinder.findOffset(center: center, radius: regionRadius, sampler: sampler)
-        let spot = HealSpot(center: center, radius: radius, sourceOffset: offset, mode: .remove, path: path)
+        let spot = HealSpot(center: center, radius: radius, sourceOffset: offset,
+                            mode: .remove, path: first, extraPaths: Array(strokes.dropFirst()))
         settings.healing.append(spot)
         selectedHealID = spot.id
         commit()
