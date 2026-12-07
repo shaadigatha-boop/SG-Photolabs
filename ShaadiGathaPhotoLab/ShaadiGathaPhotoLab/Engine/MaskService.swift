@@ -7,6 +7,7 @@ final class SubjectAnalyzer: @unchecked Sendable {
     let cgImage: CGImage
     private var observation: VNInstanceMaskObservation?
     private var handler: VNImageRequestHandler?
+    private var fallbackSubjectMask: CIImage?
     private var analyzed = false
     private var cache: [String: CIImage] = [:]
     private let lock = NSLock()
@@ -20,14 +21,20 @@ final class SubjectAnalyzer: @unchecked Sendable {
         defer { lock.unlock() }
         if case .sky = kind { return skyMask() }
         analyzeIfNeeded()
-        guard let observation else { return nil }
 
         switch kind {
         case .subject:
-            return instanceMask(observation.allInstances, key: "subject")
+            if let observation, !observation.allInstances.isEmpty,
+               let mask = instanceMask(observation.allInstances, key: "subject") {
+                return mask
+            }
+            return fallbackSubjectMask
         case let .object(point):
-            guard let index = instanceIndex(at: point, in: observation) else { return nil }
-            return instanceMask(IndexSet(integer: index), key: "object-\(index)")
+            if let observation, let index = instanceIndex(at: point, in: observation),
+               let mask = instanceMask(IndexSet(integer: index), key: "object-\(index)") {
+                return mask
+            }
+            return fallbackSubjectMask
         default:
             return nil
         }
@@ -42,9 +49,13 @@ final class SubjectAnalyzer: @unchecked Sendable {
         sky = sky.clampedToExtent().applyingGaussianBlur(sigma: 1.2).cropped(to: bounds)
 
         analyzeIfNeeded()
-        if let observation, !observation.allInstances.isEmpty,
-           let subject = instanceMask(observation.allInstances, key: "subject"),
-           subject.extent.width > 0, subject.extent.height > 0 {
+        let subject: CIImage? = {
+            if let observation, !observation.allInstances.isEmpty {
+                return instanceMask(observation.allInstances, key: "subject")
+            }
+            return fallbackSubjectMask
+        }()
+        if let subject, subject.extent.width > 0, subject.extent.height > 0 {
             let scale = CGAffineTransform(scaleX: bounds.width / subject.extent.width,
                                           y: bounds.height / subject.extent.height)
             let notSubject = subject.transformed(by: scale).applyingFilter("CIColorInvert")
@@ -64,18 +75,22 @@ final class SubjectAnalyzer: @unchecked Sendable {
               let buffer = try? observation.generateScaledMaskForImage(forInstances: instances, from: handler)
         else { return nil }
 
+        let baked = bakeMaskBuffer(buffer)
+        cache[key] = baked
+        return baked
+    }
+
+    private func bakeMaskBuffer(_ buffer: CVPixelBuffer) -> CIImage {
+        let raw = CIImage(cvPixelBuffer: buffer, options: [.colorSpace: NSNull()])
         // Copy the single mask channel into R, G and B so every Core Image blend reads it the same way.
-        let gray = CIImage(cvPixelBuffer: buffer).applyingFilter("CIColorMatrix", parameters: [
+        let gray = raw.applyingFilter("CIColorMatrix", parameters: [
             "inputRVector": CIVector(x: 1, y: 0, z: 0, w: 0),
             "inputGVector": CIVector(x: 1, y: 0, z: 0, w: 0),
             "inputBVector": CIVector(x: 1, y: 0, z: 0, w: 0),
             "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0),
             "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 1),
-        ])
-        // Bake it so later renders don't depend on the pixel buffer.
-        let baked = bake(gray)
-        cache[key] = baked
-        return baked
+        ]).cropped(to: raw.extent)
+        return bake(gray)
     }
 
     private func bake(_ image: CIImage) -> CIImage {
@@ -93,11 +108,66 @@ final class SubjectAnalyzer: @unchecked Sendable {
         let request = VNGenerateForegroundInstanceMaskRequest()
         do {
             try handler.perform([request])
-            observation = request.results?.first
-            self.handler = handler
+            if let result = request.results?.first, !result.allInstances.isEmpty {
+                observation = result
+                self.handler = handler
+                return
+            }
         } catch {
-            print("Subject detection failed: \(error)")
+            print("Foreground instance mask failed: \(error)")
         }
+
+        // Fallback 1: Person segmentation (reliable for portraits/weddings).
+        let personRequest = VNGeneratePersonSegmentationRequest()
+        personRequest.qualityLevel = .balanced
+        personRequest.outputPixelFormat = kCVPixelFormatType_OneComponent8
+        if (try? handler.perform([personRequest])) != nil,
+           let personBuffer = personRequest.results?.first?.pixelBuffer,
+           hasForegroundPixels(personBuffer) {
+            let extent = CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height)
+            let raw = bakeMaskBuffer(personBuffer)
+            let scale = CGAffineTransform(scaleX: extent.width / max(1, raw.extent.width),
+                                          y: extent.height / max(1, raw.extent.height))
+            fallbackSubjectMask = bake(raw.transformed(by: scale).cropped(to: extent))
+            return
+        }
+
+        // Fallback 2: Attention-based saliency for general subjects.
+        let saliencyRequest = VNGenerateAttentionBasedSaliencyImageRequest()
+        if (try? handler.perform([saliencyRequest])) != nil,
+           let saliencyBuffer = saliencyRequest.results?.first?.pixelBuffer {
+            let extent = CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height)
+            let raw = CIImage(cvPixelBuffer: saliencyBuffer, options: [.colorSpace: NSNull()])
+            let boosted = raw.applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: 3.5, y: 0, z: 0, w: 0),
+                "inputGVector": CIVector(x: 3.5, y: 0, z: 0, w: 0),
+                "inputBVector": CIVector(x: 3.5, y: 0, z: 0, w: 0),
+                "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+                "inputBiasVector": CIVector(x: -1.3, y: -1.3, z: -1.3, w: 1),
+            ]).applyingFilter("CIColorClamp").cropped(to: raw.extent)
+            let scale = CGAffineTransform(scaleX: extent.width / max(1, boosted.extent.width),
+                                          y: extent.height / max(1, boosted.extent.height))
+            fallbackSubjectMask = bake(boosted.transformed(by: scale).cropped(to: extent))
+        }
+    }
+
+    private func hasForegroundPixels(_ buffer: CVPixelBuffer) -> Bool {
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return false }
+        let width = CVPixelBufferGetWidth(buffer)
+        let height = CVPixelBufferGetHeight(buffer)
+        let bytesPerRow = CVPixelBufferGetBytesPerRow(buffer)
+        let pixels = base.assumingMemoryBound(to: UInt8.self)
+        var hits = 0
+        let stepY = max(1, height / 32)
+        let stepX = max(1, width / 32)
+        for y in stride(from: 0, to: height, by: stepY) {
+            for x in stride(from: 0, to: width, by: stepX) {
+                if pixels[y * bytesPerRow + x] > 128 { hits += 1 }
+            }
+        }
+        return hits >= 4
     }
 
     /// Finds the instance label at a normalized point (top-left origin), searching a little
