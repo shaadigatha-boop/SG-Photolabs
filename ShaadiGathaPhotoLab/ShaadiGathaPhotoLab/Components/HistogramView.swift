@@ -55,10 +55,20 @@ struct CurveEditor: View {
     @Binding var points: [CGPoint]
     var color: Color
     var histogram: [Double]?
+    @Binding var selectedIndex: Int?
     var onCommit: () -> Void
 
     @State private var dragIndex: Int?
     @State private var removing = false
+
+    init(points: Binding<[CGPoint]>, color: Color, histogram: [Double]? = nil,
+         selectedIndex: Binding<Int?> = .constant(nil), onCommit: @escaping () -> Void) {
+        self._points = points
+        self.color = color
+        self.histogram = histogram
+        self._selectedIndex = selectedIndex
+        self.onCommit = onCommit
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -108,10 +118,11 @@ struct CurveEditor: View {
                 .stroke(color, lineWidth: 2)
 
                 ForEach(points.indices, id: \.self) { i in
+                    let isSelected = selectedIndex == i
                     Circle()
                         .fill(color)
-                        .overlay(Circle().stroke(Color.black.opacity(0.5), lineWidth: 1))
-                        .frame(width: 12, height: 12)
+                        .overlay(Circle().stroke(isSelected ? Color.white : Color.black.opacity(0.5), lineWidth: isSelected ? 2 : 1))
+                        .frame(width: isSelected ? 15 : 12, height: isSelected ? 15 : 12)
                         .opacity(dragIndex == i && removing ? 0.3 : 1)
                         .position(viewPoint(points[i], size))
                 }
@@ -123,6 +134,7 @@ struct CurveEditor: View {
                     .onEnded { _ in
                         if let index = dragIndex, removing, index > 0, index < points.count - 1 {
                             points.remove(at: index)
+                            selectedIndex = nil
                         }
                         dragIndex = nil
                         removing = false
@@ -153,6 +165,7 @@ struct CurveEditor: View {
             }
             if let nearest {
                 dragIndex = nearest.index
+                selectedIndex = nearest.index
             } else {
                 let p = curvePoint(start, size)
                 guard p.x > 0.01, p.x < 0.99,
@@ -160,6 +173,7 @@ struct CurveEditor: View {
                 let insertAt = points.firstIndex(where: { $0.x > p.x }) ?? points.count
                 points.insert(p, at: insertAt)
                 dragIndex = insertAt
+                selectedIndex = insertAt
             }
         }
         guard let index = dragIndex, points.indices.contains(index) else { return }
