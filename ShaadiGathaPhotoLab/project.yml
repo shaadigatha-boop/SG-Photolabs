@@ -1,0 +1,25 @@
+# Backup only: if ShaadiGathaPhotoLab.xcodeproj ever fails to open (for example on Xcode 15),
+# install XcodeGen (`brew install xcodegen`) and run `xcodegen` in this folder.
+name: ShaadiGathaPhotoLab
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  ShaadiGathaPhotoLab:
+    type: application
+    platform: iOS
+    sources: [ShaadiGathaPhotoLab]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.shaadigatha.photolab
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_KEY_CFBundleDisplayName: ShaadiGatha
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "ShaadiGatha PhotoLab saves exported copies of your edited photos to your photo library."
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        CODE_SIGN_STYLE: Automatic
