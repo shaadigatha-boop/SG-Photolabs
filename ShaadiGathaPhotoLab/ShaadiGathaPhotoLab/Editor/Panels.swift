@@ -544,6 +544,9 @@ struct MaskingPanel: View {
                     Button { model.addAIMask(.subject, name: "Subject") } label: {
                         Label("Select Subject", systemImage: "person.crop.rectangle")
                     }
+                    Button { model.addAIMask(.skin, name: "Skin") } label: {
+                        Label("Select Skin", systemImage: "face.smiling")
+                    }
                     Button { model.addAIMask(.sky, name: "Sky") } label: {
                         Label("Select Sky", systemImage: "cloud.sun")
                     }
@@ -654,6 +657,9 @@ struct MaskingPanel: View {
     private func partMenu(_ mode: MaskCombine) -> some View {
         Button { model.addComponent(.subject, mode: mode) } label: {
             Label("Subject", systemImage: "person.crop.rectangle")
+        }
+        Button { model.addComponent(.skin, mode: mode) } label: {
+            Label("Skin", systemImage: "face.smiling")
         }
         Button { model.addComponent(.sky, mode: mode) } label: {
             Label("Sky", systemImage: "cloud.sun")

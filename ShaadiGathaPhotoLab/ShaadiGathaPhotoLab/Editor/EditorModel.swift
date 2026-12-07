@@ -572,6 +572,7 @@ final class EditorModel {
                 switch kind {
                 case .subject: statusMessage = "No subject was detected in this photo."
                 case .sky: statusMessage = "No sky was found in this photo."
+                case .skin: statusMessage = "No skin was detected in this photo."
                 default: statusMessage = "Nothing selectable there. Try tapping the middle of the object."
                 }
                 return
