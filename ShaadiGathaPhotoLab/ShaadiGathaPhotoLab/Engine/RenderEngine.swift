@@ -252,7 +252,7 @@ final class RenderEngine: @unchecked Sendable {
             // Where the patch goes.
             let mask: CIImage
             var regionRadius: CGFloat = radius
-            if spot.path.isEmpty {
+            if spot.path.isEmpty && spot.extraPaths.isEmpty {
                 let gradient = CIFilter.radialGradient()
                 gradient.center = center
                 gradient.radius0 = Float(radius * (spot.mode == .clone ? 0.75 : 0.55))
@@ -262,10 +262,12 @@ final class RenderEngine: @unchecked Sendable {
                 guard let output = gradient.outputImage?.cropped(to: extent) else { continue }
                 mask = output
             } else {
-                let stroke = BrushStroke(points: spot.path, radius: spot.radius, feather: 35)
-                guard let output = StrokeRasterizer.mask(for: [stroke], extent: extent) else { continue }
+                let allPaths = ([spot.path] + spot.extraPaths).filter { !$0.isEmpty }
+                let strokes = allPaths.map { BrushStroke(points: $0, radius: spot.radius, feather: 35) }
+                guard let output = StrokeRasterizer.mask(for: strokes, extent: extent) else { continue }
                 mask = output
-                let farthest: CGFloat = spot.path.map { p -> CGFloat in
+                let allPoints = allPaths.flatMap { $0 }
+                let farthest: CGFloat = allPoints.map { p -> CGFloat in
                     hypot((p.x - spot.center.x) * extent.width, (p.y - spot.center.y) * extent.height)
                 }.max() ?? 0
                 regionRadius = farthest + radius
