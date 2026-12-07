@@ -156,11 +156,23 @@ private struct EditorContent: View {
         return model.preview
     }
 
+    private var allowsTapHoldBeforeAfter: Bool {
+        !model.isPickingInImage && !model.showSplit && model.tool != .crop && model.tool != .healing && model.tool != .masking
+    }
+
     private var canvas: some View {
         ZStack {
             ImageCanvas(image: displayedImage,
                         beforeImage: model.beforePreview,
-                        showSplit: model.showSplit && !model.showingOriginal) { frame in
+                        showSplit: model.showSplit && !model.showingOriginal,
+                        allowsSingleFingerPan: model.tool != .masking && model.tool != .healing,
+                        onHoldOriginal: { pressing in
+                            if allowsTapHoldBeforeAfter {
+                                model.showingOriginal = pressing
+                            } else if !pressing {
+                                model.showingOriginal = false
+                            }
+                        }) { frame in
                 if !model.showingOriginal {
                     toolOverlay(frame: frame)
                 }
@@ -188,7 +200,14 @@ private struct EditorContent: View {
             }
         }
         .overlay(alignment: .top) {
-            if model.pickingWhiteBalance {
+            if model.showingOriginal {
+                Text("Before")
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .padding(.top, 8)
+            } else if model.pickingWhiteBalance {
                 Text("Tap something that should be white or gray")
                     .font(.caption)
                     .padding(.horizontal, 12)
